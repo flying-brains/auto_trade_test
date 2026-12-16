@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>복셀 전투기 데모</title>
+<meta name="claude:search" content="가상의 전투기 한 대를 복셀(정육면체 격자)로 만들어 3D로 보여 주는 인터랙티브 데모입니다. 해상도를 바꿔 다시 복셀화하고, 복셀을 추가·삭제·칠하며, 분해·단면·조립 애니메이션·비행(기어 수납, 애프터버너)·야간 항법등을 켜 볼 수 있습니다. MagicaVoxel 같은 복셀 에디터나 3D 모델 뷰어와 비슷한 화면입니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--paint:#8c96a0;--acc:#ff5a36;
+--bg1:light-dark(#f7f9fa,#26323b);--bg2:light-dark(#c9d2d9,#0b1115);
+--ink:light-dark(#0e1a22,#e9eef2);--mute:light-dark(#53616b,#9aa8b2);
+--panel:light-dark(#ffffff,#141c22);--line:light-dark(#dde3e7,#26313a);--soft:light-dark(#eef2f4,#1d272e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;color:var(--ink);font:15px/1.5 "Noto Sans KR",system-ui,sans-serif;background:var(--panel);display:grid;grid-template-columns:minmax(0,1fr) 340px;overflow:hidden}
+#view{position:relative;background:radial-gradient(120% 90% at 50% 38%,var(--bg1),var(--bg2));transition:background .6s}
+body.night #view{background:radial-gradient(120% 90% at 50% 40%,#1b2733,#04070a)}
+body.night #view header,body.night #view .hint{color:#e9eef2}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+header{position:absolute;left:24px;top:20px;pointer-events:none}
+h1{margin:0;font:700 clamp(28px,4vw,46px)/1.05 "Space Grotesk","Noto Sans KR",sans-serif;letter-spacing:-.02em}
+h1 b{color:var(--acc)}
+#sub{margin:6px 0 0;color:inherit;opacity:.72;font-size:14px}
+.views{position:absolute;right:16px;top:16px;display:flex;gap:6px;flex-wrap:wrap}
+.hint{position:absolute;left:24px;bottom:16px;font-size:13px;opacity:.7;pointer-events:none}
+#loading{position:absolute;inset:0;display:grid;place-items:center;font-size:15px}
+aside{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:18px 18px 28px}
+section{padding:14px 0;border-bottom:1px solid var(--line)}
+section:last-child{border:0}
+h2{margin:0 0 10px;font-size:14px;font-weight:700;display:flex;justify-content:space-between;gap:8px}
+h2 output{font:500 14px "Space Grotesk",sans-serif;color:var(--acc)}
+button{font:inherit;font-size:14px;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:10px;min-height:40px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--mute)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+button:disabled{opacity:.45;cursor:default}
+.views button{background:color-mix(in srgb,var(--panel) 80%,transparent);backdrop-filter:blur(6px);min-height:36px;padding:4px 10px;font-size:13px}
+.views button:hover{background:var(--panel)}
+.seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.seg.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.chip{display:flex;align-items:center;gap:6px;min-height:36px;padding:4px 10px;font-size:13px}
+.chip i,.bar i{width:12px;height:12px;border-radius:3px;flex:none;border:1px solid #0003}
+.sw{width:40px;height:40px;min-height:0;padding:0;border-radius:50%;border:2px solid var(--line)}
+.sw[aria-pressed=true]{outline:3px solid var(--acc);outline-offset:2px;background-clip:padding-box}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px;margin:0}
+.note{margin:6px 0 0;color:var(--mute);font-size:13px}
+.big{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.big div{background:var(--soft);border-radius:10px;padding:8px 10px}
+.big b{display:block;font:700 17px "Space Grotesk",sans-serif}
+.big span{font-size:13px;color:var(--mute)}
+.bar{position:relative;display:flex;justify-content:space-between;gap:8px;padding:4px 8px;font-size:13px;z-index:0}
+.bar span{display:flex;align-items:center;gap:6px}
+.bar b{font:500 13px "Space Grotesk",sans-serif}
+.bar em{position:absolute;left:0;top:2px;bottom:2px;background:var(--soft);border-radius:6px;z-index:-1}
+.acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#build{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+@media(max-width:860px){
+body{grid-template-columns:1fr;grid-template-rows:58vh auto;overflow:auto;height:auto}
+html{height:auto}
+#view{height:58vh;position:sticky;top:0;z-index:1}
+aside{border:0;border-top:1px solid var(--line)}
+.hint{display:none}
+header{left:16px;top:14px}
+}
+@media(prefers-reduced-motion:reduce){#view,h1 b{transition:none}}
+</style>
+</head>
+<body>
+<div id="view">
+<canvas id="c" aria-label="복셀 전투기 3D 뷰"></canvas>
+<header><h1>복셀 <b>전투기</b></h1><p id="sub">복셀 생성 중…</p></header>
+<div class="views" aria-label="카메라 시점">
+<button data-v="persp">사선</button><button data-v="front">정면</button><button data-v="side">측면</button><button data-v="top">상단</button>
+</div>
+<div class="hint">드래그 회전 · 휠 확대 · 우클릭 드래그 이동 · 단축키 1–4 모드, Ctrl+Z 되돌리기</div>
+<div id="loading">3D 엔진 불러오는 중…</div>
+</div>
+<aside>
+<section>
+<h2>편집 모드</h2>
+<div class="seg">
+<button data-mode="orbit">보기</button><button data-mode="add">추가</button><button data-mode="remove">삭제</button><button data-mode="paint">칠하기</button>
+</div>
+<div id="brushbox" hidden>
+<p class="note">브러시 재질 — 클릭한 면에 붙이거나 칠합니다.</p>
+<div class="row" id="brush"></div>
+</div>
+<div class="acts" style="margin-top:8px"><button id="undo" disabled>되돌리기</button><button id="reset">처음 상태로</button></div>
+</section>
+<section>
+<h2>복셀 해상도 <output id="sizev">0.10 m</output></h2>
+<input type="range" id="size" min="0.06" max="0.25" step="0.01" value="0.1" aria-label="복셀 크기">
+<p class="note">작을수록 촘촘합니다. 놓으면 같은 형상 함수로 다시 복셀화합니다.</p>
+</section>
+<section>
+<h2>기체 도장</h2>
+<div class="row" id="paints"></div>
+</section>
+<section>
+<h2>분해 <output id="explodev">0%</output></h2>
+<input type="range" id="explode" min="0" max="1.5" step="0.01" value="0" aria-label="분해 정도">
+<h2 style="margin-top:12px">단면 <output id="slicev">100%</output></h2>
+<div class="seg three"><button data-axis="x" aria-pressed="false">앞뒤 (X)</button><button data-axis="y" aria-pressed="false">높이 (Y)</button><button data-axis="z" aria-pressed="true">좌우 (Z)</button></div>
+<input type="range" id="slice" min="0" max="1" step="0.005" value="1" aria-label="단면 위치">
+<p class="note">껍데기만 남기고 속을 비웠습니다. 단면을 내리면 사출 좌석·계기판·엔진이 보입니다.</p>
+</section>
+<section>
+<h2>연출</h2>
+<button id="build" style="width:100%;margin-bottom:8px">층별 조립 애니메이션</button>
+<div class="grid2">
+<button data-t="fly" aria-pressed="false">비행·애프터버너</button>
+<button data-t="night" aria-pressed="false">야간·항법등</button>
+<button data-t="outline" aria-pressed="true">복셀 외곽선</button>
+<button data-t="gap" aria-pressed="false">복셀 간격</button>
+<button data-t="auto" aria-pressed="false">자동 회전</button>
+</div>
+</section>
+<section>
+<h2>통계</h2>
+<div class="big">
+<div><b id="total">0</b><span>전체 복셀</span></div>
+<div><b id="shown">0</b><span>표시 중</span></div>
+<div><b id="dims">-</b><span>격자 (X×Y×Z)</span></div>
+</div>
+<div id="bars"></div>
+</section>
+</aside>
+<script>/*APP*/</script>
+</body>
+</html>
